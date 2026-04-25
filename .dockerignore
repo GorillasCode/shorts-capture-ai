@@ -1,0 +1,40 @@
+# ── Node ──────────────────────────────────────────────────────────────────────
+**/node_modules
+**/.pnpm-store
+**/dist
+**/.turbo
+
+# ── Python ────────────────────────────────────────────────────────────────────
+**/__pycache__
+**/*.py[cod]
+**/.venv
+**/venv
+**/*.egg-info
+**/.mypy_cache
+**/.pytest_cache
+**/.ruff_cache
+
+# ── Environment / secrets ─────────────────────────────────────────────────────
+.env
+.env.*
+!.env.example
+
+# ── Storage volume (mounted at runtime, must not be baked into images) ────────
+storage/
+
+# ── OS / editor ───────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+.idea
+.vscode
+*.swp
+*.swo
+
+# ── Git ───────────────────────────────────────────────────────────────────────
+.git
+.gitignore
+
+# ── Docs / CI (not needed in images) ─────────────────────────────────────────
+README.md
+*.md
+.github

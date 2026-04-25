@@ -1,0 +1,48 @@
+# Infrastructure-only compose for hybrid local development.
+#
+# Use this when running the API, worker, and web app natively (outside Docker)
+# but still need MongoDB and Redis running.
+#
+# Usage:
+#   docker compose -f docker-compose.dev.yml up -d
+#
+# Then run each service in its own terminal:
+#   pnpm --filter api dev
+#   cd apps/worker-media && python -m worker.main
+#   pnpm --filter web dev
+
+services:
+
+  mongodb:
+    image: mongo:7
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb_data_dev:/data/db
+    environment:
+      MONGO_INITDB_DATABASE: shorts_capture
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data_dev:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  mongodb_data_dev:
+  redis_data_dev:

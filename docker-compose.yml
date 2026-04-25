@@ -1,0 +1,130 @@
+services:
+
+  # ── Infrastructure ─────────────────────────────────────────────────────────
+
+  mongodb:
+    image: mongo:7
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+    environment:
+      MONGO_INITDB_DATABASE: shorts_capture
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # ── API ────────────────────────────────────────────────────────────────────
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    environment:
+      NODE_ENV: production
+      API_PORT: 3001
+      API_HOST: 0.0.0.0
+      MONGO_URI: mongodb://mongodb:27017/shorts_capture
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      STORAGE_DRIVER: local
+      STORAGE_LOCAL_BASE_PATH: /app/storage
+      # Public URL must be reachable from the browser, not Docker-internal
+      API_PUBLIC_URL: http://localhost:3001
+      DEV_AUTH_TOKEN: dev-secret-token-change-me
+      # Browser (web on 5173) → API on 3001 is cross-origin; CORS must allow the web origin
+      CORS_ORIGIN: http://localhost:5173,http://127.0.0.1:5173
+      # Opt-in dev login while NODE_ENV=production (disable in real deployments)
+      DEV_LOGIN_ENABLED: "true"
+    volumes:
+      - storage:/app/storage
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3001/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  # ── Worker ─────────────────────────────────────────────────────────────────
+
+  worker:
+    build:
+      context: apps/worker-media
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      MONGO_URI: mongodb://mongodb:27017/shorts_capture
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      STORAGE_DRIVER: local
+      STORAGE_LOCAL_BASE_PATH: /app/storage
+      # Must match the API's public URL so URLs stored in Mongo resolve correctly
+      API_PUBLIC_URL: http://localhost:3001
+      WHISPER_MODEL: base
+      WHISPER_DEVICE: cpu
+      WORKER_MAX_CLIPS_PER_VIDEO: 5
+      WORKER_MIN_CLIP_DURATION_SEC: 20
+      WORKER_MAX_CLIP_DURATION_SEC: 90
+      # Set ANTHROPIC_API_KEY in repo-root .env (never commit real keys)
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      ANTHROPIC_MODEL: claude-haiku-4-5-20251001
+      LLM_RERANK_TOP_K: 10
+      LLM_RERANK_ALPHA: 0.4
+    volumes:
+      - storage:/app/storage
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # ── Web ────────────────────────────────────────────────────────────────────
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        # VITE_API_BASE_URL is inlined at build time by Vite — set this to
+        # wherever the API is reachable from the user's browser.
+        VITE_API_BASE_URL: http://localhost:3001
+    restart: unless-stopped
+    ports:
+      - "5173:5173"
+    depends_on:
+      api:
+        condition: service_healthy
+
+# ── Volumes ───────────────────────────────────────────────────────────────────
+
+volumes:
+  mongodb_data:
+  redis_data:
+  # Shared between API (writes originals) and Worker (reads + writes clips)
+  storage:
